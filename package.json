@@ -1,0 +1,12 @@
+{
+  "name": "bluezen-backend",
+  "version": "1.0.0",
+  "description": "BLUEZEN Video Downloader Backend API",
+  "type": "module",
+  "scripts": {
+    "dev": "vercel dev"
+  },
+  "engines": {
+    "node": ">=20.0.0"
+  }
+}
