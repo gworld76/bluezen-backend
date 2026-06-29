@@ -1,17 +1,12 @@
-// api/download.js — Vercel Serverless Function
-// BLUEZEN Video Downloader Backend
+// api/download.js — BLUEZEN Video Downloader Backend
 // RapidAPI: auto-download-all-in-one.p.rapidapi.com
 
 const RAPIDAPI_HOST = "auto-download-all-in-one.p.rapidapi.com";
 const RAPIDAPI_ENDPOINT = "https://auto-download-all-in-one.p.rapidapi.com/v1/social/autolink";
 
 const BLOCKED_DOMAINS = [
-  "youtube.com",
-  "youtu.be",
-  "m.youtube.com",
-  "music.youtube.com",
-  "youtube-nocookie.com",
-  "yt.be",
+  "youtube.com", "youtu.be", "m.youtube.com",
+  "music.youtube.com", "youtube-nocookie.com", "yt.be",
 ];
 
 function isYouTubeLink(url) {
@@ -21,76 +16,64 @@ function isYouTubeLink(url) {
     return BLOCKED_DOMAINS.some(
       (domain) => hostname === domain || hostname.endsWith("." + domain)
     );
-  } catch {
-    return false;
-  }
+  } catch { return false; }
 }
 
 function isValidUrl(url) {
-  try {
-    new URL(url);
-    return true;
-  } catch {
-    return false;
+  try { new URL(url); return true; }
+  catch { return false; }
+}
+
+function pickBestMedia(medias) {
+  if (!medias || medias.length === 0) return null;
+
+  const priority = ["hd_no_watermark", "no_watermark"];
+  for (const quality of priority) {
+    const found = medias.find(
+      (m) => m.quality === quality && m.type === "video"
+    );
+    if (found) return found;
   }
+  const anyVideo = medias.find((m) => m.type === "video");
+  return anyVideo || medias[0];
 }
 
 export default async function handler(req, res) {
-  // CORS — allow FlutterFlow app to call this from any origin
   res.setHeader("Access-Control-Allow-Origin", "*");
   res.setHeader("Access-Control-Allow-Methods", "GET, POST, OPTIONS");
   res.setHeader("Access-Control-Allow-Headers", "Content-Type, Authorization");
 
-  if (req.method === "OPTIONS") {
-    return res.status(200).end();
-  }
+  if (req.method === "OPTIONS") return res.status(200).end();
 
   if (req.method !== "POST" && req.method !== "GET") {
     return res.status(405).json({ success: false, error: "Method not allowed" });
   }
 
-  // Accept URL from POST body or GET query param
-  const videoUrl =
-    req.method === "POST" ? req.body?.url : req.query?.url;
+  const videoUrl = req.method === "POST" ? req.body?.url : req.query?.url;
 
-  // --- Validation ---
   if (!videoUrl || typeof videoUrl !== "string" || videoUrl.trim() === "") {
-    return res.status(400).json({
-      success: false,
-      error: "Missing required parameter: url",
-    });
+    return res.status(400).json({ success: false, error: "Missing required parameter: url" });
   }
 
   const trimmedUrl = videoUrl.trim();
 
   if (!isValidUrl(trimmedUrl)) {
-    return res.status(400).json({
-      success: false,
-      error: "Invalid URL format. Please provide a valid social media link.",
-    });
+    return res.status(400).json({ success: false, error: "Invalid URL format." });
   }
 
-  // --- YouTube Blocker ---
   if (isYouTubeLink(trimmedUrl)) {
     return res.status(403).json({
       success: false,
       blocked: true,
-      error: "YouTube links are not supported. Please paste a link from TikTok, Instagram, Twitter, Facebook, or another platform.",
+      error: "YouTube links are not supported. Please use TikTok, Instagram, Twitter, Facebook, or another platform.",
     });
   }
 
-  // --- RapidAPI Key ---
   const RAPIDAPI_KEY = process.env.RAPIDAPI_KEY;
-
   if (!RAPIDAPI_KEY) {
-    console.error("RAPIDAPI_KEY environment variable is not set");
-    return res.status(500).json({
-      success: false,
-      error: "Server configuration error.",
-    });
+    return res.status(500).json({ success: false, error: "Server configuration error." });
   }
 
-  // --- Call RapidAPI: auto-download-all-in-one ---
   try {
     const apiResponse = await fetch(RAPIDAPI_ENDPOINT, {
       method: "POST",
@@ -103,8 +86,6 @@ export default async function handler(req, res) {
     });
 
     if (!apiResponse.ok) {
-      const errorText = await apiResponse.text();
-      console.error("RapidAPI error:", apiResponse.status, errorText);
       return res.status(502).json({
         success: false,
         error: "Could not fetch media. The link may be private, expired, or unsupported.",
@@ -112,18 +93,45 @@ export default async function handler(req, res) {
     }
 
     const data = await apiResponse.json();
+    const medias = data?.data?.medias || [];
+    const bestMedia = pickBestMedia(medias);
 
-    // Return the full RapidAPI response wrapped in success envelope
-    return res.status(200).json({
-      success: true,
-      data: data,
+    if (!bestMedia || !bestMedia.url) {
+      return res.status(404).json({
+        success: false,
+        error: "No downloadable media found for this link.",
+      });
+    }
+
+    const fileResponse = await fetch(bestMedia.url, {
+      headers: {
+        "User-Agent": "Mozilla/5.0 (iPhone; CPU iPhone OS 16_0 like Mac OS X) AppleWebKit/605.1.15",
+        "Referer": "https://www.tiktok.com/",
+      },
+      redirect: "follow",
     });
+
+    if (!fileResponse.ok) {
+      return res.status(200).json({
+        success: true,
+        downloadUrl: bestMedia.url,
+        quality: bestMedia.quality,
+        extension: bestMedia.extension || "mp4",
+        data: data.data,
+      });
+    }
+
+    const extension = bestMedia.extension || "mp4";
+    const contentType = extension === "mp3" ? "audio/mpeg" : "video/mp4";
+
+    res.setHeader("Content-Type", contentType);
+    res.setHeader("Content-Disposition", `attachment; filename="bluezen_download.${extension}"`);
+
+    const buffer = await fileResponse.arrayBuffer();
+    return res.status(200).send(Buffer.from(buffer));
 
   } catch (err) {
-    console.error("Fetch error:", err.message);
-    return res.status(500).json({
-      success: false,
-      error: "An unexpected error occurred. Please try again.",
-    });
+    console.error("Error:", err.message);
+    return res.status(500).json({ success: false, error: "An unexpected error occurred." });
   }
 }
