@@ -26,7 +26,6 @@ function isValidUrl(url) {
 
 function pickBestMedia(medias) {
   if (!medias || medias.length === 0) return null;
-
   const priority = ["hd_no_watermark", "no_watermark"];
   for (const quality of priority) {
     const found = medias.find(
@@ -65,7 +64,7 @@ export default async function handler(req, res) {
     return res.status(403).json({
       success: false,
       blocked: true,
-      error: "YouTube links are not supported. Please use TikTok, Instagram, Twitter, Facebook, or another platform.",
+      error: "YouTube links are not supported.",
     });
   }
 
@@ -103,13 +102,11 @@ export default async function handler(req, res) {
       });
     }
 
-    // Return the best video URL directly — let the phone download it
     return res.status(200).json({
       success: true,
       downloadUrl: bestMedia.url,
       quality: bestMedia.quality,
       extension: bestMedia.extension || "mp4",
-      data: data.data,
     });
 
   } catch (err) {
