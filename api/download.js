@@ -103,32 +103,14 @@ export default async function handler(req, res) {
       });
     }
 
-    const fileResponse = await fetch(bestMedia.url, {
-      headers: {
-        "User-Agent": "Mozilla/5.0 (iPhone; CPU iPhone OS 16_0 like Mac OS X) AppleWebKit/605.1.15",
-        "Referer": "https://www.tiktok.com/",
-      },
-      redirect: "follow",
+    // Return the best video URL directly — let the phone download it
+    return res.status(200).json({
+      success: true,
+      downloadUrl: bestMedia.url,
+      quality: bestMedia.quality,
+      extension: bestMedia.extension || "mp4",
+      data: data.data,
     });
-
-    if (!fileResponse.ok) {
-      return res.status(200).json({
-        success: true,
-        downloadUrl: bestMedia.url,
-        quality: bestMedia.quality,
-        extension: bestMedia.extension || "mp4",
-        data: data.data,
-      });
-    }
-
-    const extension = bestMedia.extension || "mp4";
-    const contentType = extension === "mp3" ? "audio/mpeg" : "video/mp4";
-
-    res.setHeader("Content-Type", contentType);
-    res.setHeader("Content-Disposition", `attachment; filename="bluezen_download.${extension}"`);
-
-    const buffer = await fileResponse.arrayBuffer();
-    return res.status(200).send(Buffer.from(buffer));
 
   } catch (err) {
     console.error("Error:", err.message);
